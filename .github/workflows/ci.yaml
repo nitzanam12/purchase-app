@@ -1,0 +1,73 @@
+name: Application CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install Ruff
+        run: pip install ruff==0.17.6
+
+      - name: Lint
+        run: ruff check services
+
+      - name: Check formatting
+        run: ruff format --check services
+
+      - name: SAST
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" \
+            -w /src \
+            semgrep/semgrep \
+            semgrep scan --config p/default --error --metrics=off services
+
+  build:
+    needs: quality
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        include:
+          - name: frontend
+            context: frontend
+
+          - name: web-server
+            context: services/web-server
+
+          - name: backend
+            context: services/backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: |
+          docker build \
+            -t purchase-${{ matrix.name }}:${{ github.sha }} \
+            ${{ matrix.context }}
+
+      - name: Scan image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: purchase-${{ matrix.name }}:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

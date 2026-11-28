@@ -1,0 +1,160 @@
+name: Application Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: application-release
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-north-1
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+
+    permissions:
+      actions: read
+
+    steps:
+      - name: Verify successful CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yaml/runs?head_sha=$GITHUB_SHA&branch=main&status=success" \
+            --jq '.total_count')
+
+          test "$count" -gt 0
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+
+    permissions:
+      contents: read
+      id-token: write
+
+    outputs:
+      registry: ${{ steps.ecr.outputs.registry }}
+
+    strategy:
+      matrix:
+        include:
+          - name: frontend
+            context: frontend
+
+          - name: web-server
+            context: services/web-server
+
+          - name: backend
+            context: services/backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to AWS
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build or pull image
+        id: image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPOSITORY: purchase-${{ matrix.name }}
+          CONTEXT: ${{ matrix.context }}
+        run: |
+          image="$REGISTRY/$REPOSITORY:$GITHUB_SHA"
+
+          existing=$(aws ecr batch-get-image \
+            --repository-name "$REPOSITORY" \
+            --image-ids imageTag="$GITHUB_SHA" \
+            --query 'images[0].imageId.imageTag' \
+            --output text)
+
+          if [ "$existing" = "$GITHUB_SHA" ]; then
+            docker pull "$image"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            docker build -t "$image" "$CONTEXT"
+          fi
+
+          echo "uri=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Scan image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.image.outputs.uri }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push image
+        if: steps.image.outputs.exists != 'true'
+        run: docker push "${{ steps.image.outputs.uri }}"
+
+  promote:
+    needs: publish
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout GitOps repository
+        uses: actions/checkout@v4
+        with:
+          repository: nitzanam12/purchase-gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+
+      - name: Update Helm values
+        env:
+          ECR_REGISTRY: ${{ needs.publish.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          yq -i '
+            .image.registry = strenv(ECR_REGISTRY) |
+            .image.tag = strenv(IMAGE_TAG)
+          ' charts/purchase/values.yaml
+
+      - name: Create release pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+        run: |
+          git diff --quiet && exit 0
+
+          branch="release/$GITHUB_SHA"
+
+          existing=$(gh pr list \
+            --head "$branch" \
+            --state open \
+            --json number \
+            --jq 'length')
+
+          if [ "$existing" -gt 0 ]; then
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git switch -c "$branch"
+          git add charts/purchase/values.yaml
+          git commit -m "release: deploy $GITHUB_SHA"
+          git push origin "$branch"
+
+          gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "Release $GITHUB_SHA" \
+            --body "Promote application images from commit $GITHUB_SHA."

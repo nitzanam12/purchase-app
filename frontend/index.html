@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Purchase Store</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <header>
+        <h1>Purchase Store</h1>
+        <p>Computer & Accessories</p>
+    </header>
+
+    <main>
+        <section>
+            <h2>Available Products</h2>
+            <div id="products"></div>
+            <p id="status" role="status"></p>
+        </section>
+
+        <section>
+            <h2>Purchase History</h2>
+            <button id="refresh">Refresh Purchases</button>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Product</th>
+                        <th>Quantity</th>
+                        <th>Total Price</th>
+                        <th>Date</th>
+                    </tr>
+                </thead>
+                <tbody id="purchases"></tbody>
+            </table>
+        </section>
+    </main>
+</body>
+</html>
