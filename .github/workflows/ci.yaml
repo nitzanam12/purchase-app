@@ -43,25 +43,18 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - name: frontend
-            context: frontend
-
-          - name: web-server
-            context: services/web-server
-
-          - name: backend
-            context: services/backend
+        name: [web-server, backend]
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Build image
         run: |
-          docker build \
+          docker build --pull \
             -t purchase-${{ matrix.name }}:${{ github.sha }} \
-            ${{ matrix.context }}
+            services/${{ matrix.name }}
 
       - name: Scan image
         uses: aquasecurity/trivy-action@v0.36.0

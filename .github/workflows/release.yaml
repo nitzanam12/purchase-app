@@ -44,16 +44,9 @@ jobs:
       registry: ${{ steps.ecr.outputs.registry }}
 
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - name: frontend
-            context: frontend
-
-          - name: web-server
-            context: services/web-server
-
-          - name: backend
-            context: services/backend
+        name: [web-server, backend]
 
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +66,7 @@ jobs:
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           REPOSITORY: purchase-${{ matrix.name }}
-          CONTEXT: ${{ matrix.context }}
+          CONTEXT: services/${{ matrix.name }}
         run: |
           image="$REGISTRY/$REPOSITORY:$GITHUB_SHA"
 
@@ -87,7 +80,7 @@ jobs:
             docker pull "$image"
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
-            docker build -t "$image" "$CONTEXT"
+            docker build --pull -t "$image" "$CONTEXT"
           fi
 
           echo "uri=$image" >> "$GITHUB_OUTPUT"
@@ -136,6 +129,7 @@ jobs:
           branch="release/$GITHUB_SHA"
 
           existing=$(gh pr list \
+            --repo nitzanam12/purchase-gitops \
             --head "$branch" \
             --state open \
             --json number \
@@ -154,6 +148,7 @@ jobs:
           git push origin "$branch"
 
           gh pr create \
+            --repo nitzanam12/purchase-gitops \
             --base main \
             --head "$branch" \
             --title "Release $GITHUB_SHA" \

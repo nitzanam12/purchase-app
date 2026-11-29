@@ -79,6 +79,8 @@ services:
 
   web-server:
     image: purchase-web-server:local
+    ports:
+      - "127.0.0.1:8080:8000"
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       BACKEND_API_URL: http://backend-api:8000
@@ -87,14 +89,6 @@ services:
         condition: service_started
       kafka-init:
         condition: service_completed_successfully
-    restart: unless-stopped
-
-  frontend:
-    image: purchase-frontend:local
-    ports:
-      - "127.0.0.1:8080:8080"
-    depends_on:
-      - web-server
     restart: unless-stopped
 
 volumes:

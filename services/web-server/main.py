@@ -1,11 +1,13 @@
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
 from confluent_kafka import KafkaException
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 from producer import create_producer, publish_purchase
 from pydantic import BaseModel, Field
 
@@ -102,3 +104,13 @@ def get_all_bought_items():
 @app.get("/healthz")
 def health():
     return {"status": "healthy"}
+
+
+app.mount(
+    "/",
+    StaticFiles(
+        directory=Path(__file__).resolve().parent / "static",
+        html=True,
+    ),
+    name="frontend",
+)
